@@ -112,6 +112,34 @@ pub trait DealStream {
     /// What reading has found so far. Counted as deals are read, so it is
     /// complete once the run is over — which is when it is asked for.
     fn report(&self) -> crate::deal_input::InputReport;
+
+    /// Where the deal the last [`DealStream::next_deal`] returned came from,
+    /// for a stream that can say: which record, and which rotation of it.
+    ///
+    /// The run asks right after each deal it reads and hands the answer to the
+    /// host with the deal if it is produced ([`Produced::provenance`]). `None`,
+    /// the default, is a stream that keeps no such thing.
+    fn provenance(&self) -> Option<crate::rotate::Provenance> {
+        None
+    }
+}
+
+impl<S: DealStream + ?Sized> DealStream for Box<S> {
+    fn next_deal(&mut self) -> Result<Option<SolvedDeal>, String> {
+        (**self).next_deal()
+    }
+
+    fn carries_tables(&self) -> bool {
+        (**self).carries_tables()
+    }
+
+    fn report(&self) -> crate::deal_input::InputReport {
+        (**self).report()
+    }
+
+    fn provenance(&self) -> Option<crate::rotate::Provenance> {
+        (**self).provenance()
+    }
 }
 
 /// One supplied deal and whatever double-dummy answers it arrived with.
@@ -641,6 +669,8 @@ pub struct Produced<'a> {
     /// What is known about this deal's double-dummy results by the time it is
     /// produced: what it arrived with, plus everything the run worked out.
     dd_tricks: &'a dealer_dds::DealTricks,
+    /// Where a streamed deal came from, when its stream said.
+    provenance: Option<crate::rotate::Provenance>,
 }
 
 /// What a script asked to be written out per produced deal.
@@ -664,6 +694,13 @@ pub struct Rows {
 }
 
 impl<'a> Produced<'a> {
+    /// Which record of the input this deal was read from, and which rotation
+    /// of it, when the stream it came from keeps track (#143). `None` for a
+    /// shuffled deal and for deals handed over whole.
+    pub fn provenance(&self) -> Option<crate::rotate::Provenance> {
+        self.provenance
+    }
+
     /// This deal's complete double-dummy table, if it has one.
     ///
     /// What it arrived with, plus whatever the run worked out — the same
@@ -896,8 +933,13 @@ struct Dealt {
     /// The batch a stream last handed over. Replaced by the next one, which is
     /// where a streamed run's misses go.
     batch: Vec<SolvedDeal>,
+    /// Where each deal of `batch` came from, as its stream said. Kept in step
+    /// with `batch`, entry for entry.
+    batch_from: Vec<Option<crate::rotate::Provenance>>,
     /// Streamed matches kept for a later pass, bounded by [`Retained`]'s budget.
     kept: Vec<Deal>,
+    /// Where each of `kept` came from, entry for entry.
+    kept_from: Vec<Option<crate::rotate::Provenance>>,
 }
 
 impl Dealt {
@@ -910,6 +952,15 @@ impl Dealt {
             (Supply::Given(all), Handle::Given(index)) => &all[index].1,
             (_, Handle::Streamed(index)) => &self.batch[index].1,
             _ => &dealer_dds::NOTHING_KNOWN,
+        }
+    }
+
+    /// Where a handle's deal came from, if its stream said.
+    fn provenance(&self, handle: Handle) -> Option<crate::rotate::Provenance> {
+        match handle {
+            Handle::Streamed(index) => self.batch_from.get(index).copied().flatten(),
+            Handle::Kept(index) => self.kept_from.get(index).copied().flatten(),
+            Handle::Shuffled { .. } | Handle::Given(_) => None,
         }
     }
 
@@ -981,7 +1032,9 @@ impl Source {
                 supply,
                 generator,
                 batch: Vec::new(),
+                batch_from: Vec::new(),
                 kept: Vec::new(),
+                kept_from: Vec::new(),
             },
             stream,
             stream_done: false,
@@ -1016,9 +1069,13 @@ impl Source {
             // further use, so this is what holds a streamed run to a batch.
             let spent = self.unread.min(self.dealt.batch.len());
             self.dealt.batch.drain(..spent);
+            self.dealt.batch_from.drain(..spent);
             while self.dealt.batch.len() < want && !self.stream_done {
                 match stream.next_deal()? {
-                    Some(deal) => self.dealt.batch.push(deal),
+                    Some(deal) => {
+                        self.dealt.batch.push(deal);
+                        self.dealt.batch_from.push(stream.provenance());
+                    }
                     None => self.stream_done = true,
                 }
             }
@@ -1082,6 +1139,7 @@ impl Source {
         match handle {
             Handle::Streamed(_) => {
                 self.dealt.kept.push(deal.clone());
+                self.dealt.kept_from.push(self.dealt.provenance(handle));
                 Handle::Kept(self.dealt.kept.len() - 1)
             }
             other => other,
@@ -1652,6 +1710,7 @@ fn run_pass(
                     host.progress(opts.phase, done, dealt, target);
                 }
             }
+            let provenance = source.dealt.provenance(handles[index]);
             if from_stream && retained.has_room() {
                 let handle = source.keep(handles[index], deal);
                 retained.offer(
@@ -1678,6 +1737,7 @@ fn run_pass(
                     reports: &reports,
                     vulnerability: opts.vulnerability,
                     dd_tricks: known_at(&known, index),
+                    provenance,
                 })
                 .map_err(RunError::Failed)?;
             }

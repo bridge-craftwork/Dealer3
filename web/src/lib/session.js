@@ -45,6 +45,9 @@ export function loadSession() {
       // to random: a stored value that no longer means anything should not
       // silently start a run by downloading a library.
       dealSource: v.dealSource === 'library' ? 'library' : 'random',
+      // Whether library deals are offered in all four rotations. Off unless it
+      // was explicitly on.
+      rotate: v.rotate === true,
       scenario: typeof v.scenario === 'string' ? v.scenario : '',
       // Whether the scenario list is showing. Open unless it was explicitly
       // closed: the list is how a first visit finds anything to run, and a

@@ -351,6 +351,27 @@ pub fn open(source: &str, window: Window) -> Result<Opened, String> {
     Ok(opened)
 }
 
+/// Every deal of a library held in memory, each with the record it was read
+/// from, counting from zero.
+///
+/// What a caller assembling a library from pieces needs to say which record a
+/// deal is — [`read_bytes`] drops the numbering, and a separator would make
+/// counting the deals it returns give the wrong answer. Decoded by the same
+/// walk [`read_bytes`] uses, so the deals and the report are the same.
+pub fn library_records(bytes: &[u8]) -> Result<(Vec<(u64, InputDeal)>, InputReport), String> {
+    if !looks_like_library(bytes) {
+        return Err("the supplied data is not a Pavlicek library".to_string());
+    }
+    let reader = ZrdReader::new(std::io::Cursor::new(bytes))
+        .map_err(|e| format!("reading the supplied data as a library: {}", e))?;
+    let mut stream = LibraryStream::new(reader, Window::all());
+    let mut deals = Vec::new();
+    while let Some(deal) = stream.next_input() {
+        deals.push((stream.last_record().unwrap_or_default(), deal));
+    }
+    Ok((deals, stream.report))
+}
+
 /// Read deals from bytes already in hand: a pipe, a download, a dropped file.
 ///
 /// The whole of the decoding with no filesystem in it — [`read`] is this plus
@@ -664,6 +685,8 @@ pub struct LibraryStream<R> {
     in_a_lap: usize,
     /// Whether the library's deals come with tables, judged from its head.
     carries_tables: bool,
+    /// The record the last deal handed over was read from.
+    last_record: Option<u64>,
     report: InputReport,
 }
 
@@ -709,6 +732,7 @@ impl<R: std::io::Read + std::io::Seek> LibraryStream<R> {
             yielded: 0,
             in_a_lap: 0,
             carries_tables,
+            last_record: None,
             report,
         }
     }
@@ -769,6 +793,7 @@ impl<R: std::io::Read + std::io::Seek> LibraryStream<R> {
                         if first_lap {
                             self.in_a_lap += 1;
                         }
+                        self.last_record = Some(index);
                         return Some(InputDeal { deal, table });
                     }
                     Err(e) => {
@@ -788,6 +813,12 @@ impl<R: std::io::Read + std::io::Seek> LibraryStream<R> {
                 }
             }
         }
+    }
+
+    /// The record the deal [`LibraryStream::next_input`] last returned was
+    /// read from, counting from zero as the file does: separators included.
+    pub fn last_record(&self) -> Option<u64> {
+        self.last_record
     }
 
     /// Whether the library's deals arrive with double-dummy tables.

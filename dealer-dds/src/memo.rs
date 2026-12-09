@@ -146,6 +146,22 @@ impl DealTricks {
         }
     }
 
+    /// The same answers for the deal turned `steps` seats clockwise, the hand
+    /// North held going to East and so on.
+    ///
+    /// A double-dummy result belongs to a hand, not a seat, so a rotated deal's
+    /// table is this one with the declarers moved by the same steps; the
+    /// strains do not change. Unknown cells stay unknown.
+    pub fn rotated(&self, steps: u8) -> Self {
+        let mut known: KnownTricks = [[None; 4]; 5];
+        for (from, to) in self.known.iter().zip(known.iter_mut()) {
+            for (seat, cell) in from.iter().enumerate() {
+                to[(seat + steps as usize) % 4] = *cell;
+            }
+        }
+        DealTricks { known }
+    }
+
     fn from_known(known: KnownTricks) -> Self {
         DealTricks { known }
     }

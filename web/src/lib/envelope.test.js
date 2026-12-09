@@ -86,6 +86,7 @@ describe('a document', () => {
     params: [],
     ddTags: 'optimum',
     dealSource: 'library',
+    rotate: false,
     newSeedEachRun: true,
     scenario: 'Sup_X_By_Advancer',
   }
@@ -175,7 +176,7 @@ describe('a document', () => {
     })
     const stored = loadSession()
     vi.unstubAllGlobals()
-    for (const key of ['produce', 'maxGenerate', 'format', 'roundRobin', 'dealSource']) {
+    for (const key of ['produce', 'maxGenerate', 'format', 'roundRobin', 'dealSource', 'rotate']) {
       expect([key, stored[key]]).toEqual([key, DOCUMENT_DEFAULTS[key]])
     }
   })
@@ -271,7 +272,9 @@ describe('what the page sends and what the engine reads', () => {
   )
 
   const settings = Object.keys(
-    JSON.parse(runEnvelope('condition 1\n', { seed: 1, produce: 1, measureSeconds: 5 })).settings,
+    JSON.parse(
+      runEnvelope('condition 1\n', { seed: 1, produce: 1, measureSeconds: 5, rotate: true }),
+    ).settings,
   )
 
   it('finds both halves of the projection to check', () => {
@@ -283,5 +286,23 @@ describe('what the page sends and what the engine reads', () => {
   it.each(settings)('generate() accepts and forwards %s', (name) => {
     expect(accepted).toContain(`${name} =`)
     expect(forwarded).toContain(name)
+  })
+})
+
+describe('rotate', () => {
+  it('is sent only when on, so a run without it sends what it always did', () => {
+    expect('rotate' in parsed('condition 1\n', settings).settings).toBe(false)
+    expect(parsed('condition 1\n', { ...settings, rotate: false }).settings.rotate).toBeUndefined()
+    expect(parsed('condition 1\n', { ...settings, rotate: true }).settings.rotate).toBe(true)
+  })
+
+  it('travels in a document and reads back, off unless it says true', () => {
+    const doc = makeDocument('condition 1\n', { ...settings, rotate: true })
+    expect(readDocument(doc).settings.rotate).toBe(true)
+    expect(readDocument(makeDocument('condition 1\n', settings)).settings.rotate).toBe(false)
+    expect(readDocument({ v: 1, script: 'c\n', settings: { rotate: 'yes' } }).settings.rotate).toBe(
+      false,
+    )
+    expect(settingsDelta(readDocument(doc).settings).rotate).toBe(true)
   })
 })

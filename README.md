@@ -69,6 +69,7 @@ echo "hcp(north) >= 0" | dealer -E S8743,HA9,D642,CQT64 -W SQ965,HK63,DAQJT,CA5 
 - `--input-deals SOURCE` - Read deals from a file instead of generating them; use `-` for stdin
 - `--input-offset N` - Start a solved-deal library at record N (records, separators included)
 - `--input-limit N` - Read this many deals from it, wrapping round the file when it runs short
+- `--rotate` - Offer each deal read in all four rotations (off by default)
 
 ### Export
 - `-C FILE, --CSV FILE` - CSV export file
@@ -119,6 +120,17 @@ Notes:
   `frequency` then count each repeat — a sample with replacement rather than a
   bigger sample. The run says so when it happens. `-g` on its own never repeats:
   it is a ceiling on what gets read, not a demand.
+- `--rotate` offers each deal read in all four rotations: as read, then turned
+  one, two and three seats clockwise (North's hand to East, and so on), with its
+  double-dummy table turned to match, so nothing is solved. A narrow script over
+  a library then finds up to four times the matches per record read. Each
+  rotation is one deal toward `-p` and `-g`, while the seed, `--input-offset`
+  and `--input-limit` still count records, so a seed names the same records
+  either way. Dealer and vulnerability follow the board number as printed, not
+  the rotation: a rotated deal is a different deal, not the same board seen
+  from another seat. PBN output marks each board with `[InputRecord "N"]` and
+  `[Rotation "R"]`. Leave it off for a curated set, whose deals were chosen as
+  they stand.
 - It cannot be combined with predeal, since predeal only applies to generation.
 - `-p` and `-g` still apply: `-p` stops once that many deals match, `-g` caps how many
   are read. Running out of input before `-p` is satisfied is not an error.

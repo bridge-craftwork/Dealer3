@@ -34,8 +34,11 @@
 
 pub mod dd_demand;
 pub mod deal_input;
+pub mod rotate;
 pub mod run;
 pub mod script;
+
+pub use rotate::{Provenance, Rotated};
 
 pub use script::{deal_script, ScriptDeals, ScriptOptions};
 
@@ -83,6 +86,26 @@ pub enum InputDeals {
     Streamed(Box<dyn run::DealStream>),
 }
 
+impl InputDeals {
+    /// The same deals, each offered in all four rotations (#143).
+    ///
+    /// Either kind comes back as a stream, because a rotated deal has to say
+    /// which record and rotation it is, and a stream is what can say so. Deals
+    /// read whole become a [`rotate::Listed`] first, and their report then
+    /// arrives with the run's, as a library's does.
+    ///
+    /// What is read is unchanged: a window counts records, so a seed names the
+    /// same records with or without this.
+    pub fn rotated(self) -> InputDeals {
+        match self {
+            InputDeals::Given(deals, report) => {
+                InputDeals::Streamed(Box::new(Rotated::new(rotate::Listed::new(deals, report))))
+            }
+            InputDeals::Streamed(stream) => InputDeals::Streamed(Box::new(Rotated::new(stream))),
+        }
+    }
+}
+
 /// Deals from a file or standard input, streamed when they are a library (#21).
 ///
 /// [`deals_from_file`] reads a library into memory before the run begins; this
@@ -106,6 +129,13 @@ impl<R: std::io::Read + std::io::Seek> run::DealStream for deal_input::LibrarySt
 
     fn report(&self) -> deal_input::InputReport {
         deal_input::LibraryStream::report(self).clone()
+    }
+
+    fn provenance(&self) -> Option<rotate::Provenance> {
+        self.last_record().map(|record| rotate::Provenance {
+            record,
+            rotation: 0,
+        })
     }
 }
 

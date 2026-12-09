@@ -22,6 +22,7 @@ const session = {
   maxGenerate: 100000,
   format: 'printall',
   dealSource: 'library',
+  rotate: true,
   ddTags: 'optimum',
   scenario: 'Weak_2_Bids',
   pickerOpen: true,
