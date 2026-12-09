@@ -80,6 +80,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Each History revision now remembers how its last successful run went
     (`lastRun`: seconds, generated, produced, when), to have a runtime to
     export. Older stored history reads fine without it.
+- **Each deploy of the web page now checks that the live page deals on the
+  thread pool** (#90). A bundle can be threaded and still run on one thread if
+  the COOP/COEP headers go missing or the pool will not start, and it would deal
+  the right deals either way, so no other test notices. A last step in
+  `pages.yml` loads https://bridge-craftwork.com/dealer3/ in headless Chromium
+  (`web/scripts/check-deployed-threads.mjs`), clicks Run, and fails unless the
+  page and its worker both report more than one thread; it prints the headers,
+  `crossOriginIsolated` and the console either way. It runs after the deploy,
+  so a failure means what is live is wrong, not that nothing shipped. A failed
+  check is retried once, 30 s later, and the step fails only if both attempts
+  do.
 - **The web page's hand records show the double-dummy table, when the deal has
   one** (#129). A deal that arrived solved — from the pre-solved library, or
   from a PBN carrying `[OptimumResultTable]` or `[DoubleDummyTricks]` — draws
