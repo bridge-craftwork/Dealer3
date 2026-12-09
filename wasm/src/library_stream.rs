@@ -25,7 +25,7 @@
 
 use std::collections::VecDeque;
 
-use dealer_run::deal_input::{self, InputDeal, InputReport, LibrarySpan, Start, Window};
+use dealer_run::deal_input::{self, InputDeal, InputReport, LibrarySpan, Start};
 use dealer_run::run::SolvedDeal;
 use rpdd_reader::Library as Chunked;
 
@@ -51,8 +51,10 @@ pub(crate) struct LibraryDeals<F> {
     start: Option<(u64, u64)>,
     /// Records read so far, which is how far round the library the run has got.
     read: u64,
-    /// The current slice's deals not yet handed over.
-    slice: VecDeque<InputDeal>,
+    /// The current slice's deals not yet handed over, each with its record.
+    slice: VecDeque<(u64, InputDeal)>,
+    /// The record of the deal last handed over.
+    last_record: Option<u64>,
     report: InputReport,
 }
 
@@ -74,6 +76,7 @@ impl<F: FnMut(&str) -> Result<Vec<u8>, String>> LibraryDeals<F> {
             start: None,
             read: 0,
             slice: VecDeque::new(),
+            last_record: None,
             report: InputReport {
                 format: "zrd",
                 ..Default::default()
@@ -164,7 +167,10 @@ impl<F: FnMut(&str) -> Result<Vec<u8>, String>> LibraryDeals<F> {
 
         // The reader every other input goes through: a slice of the library is
         // a `.zrd`, and there is one answer to what is in one.
-        let (deals, found) = deal_input::read_bytes(&bytes, Window::all())?;
+        //
+        // Numbered as it is decoded, since a separator would make counting the
+        // deals give the wrong record.
+        let (deals, found) = deal_input::library_records(&bytes)?;
         self.report.solved += found.solved;
         self.report.unsolved += found.unsolved;
         self.report.separators += found.separators;
@@ -175,7 +181,11 @@ impl<F: FnMut(&str) -> Result<Vec<u8>, String>> LibraryDeals<F> {
                 span.read_whole = true;
             }
         }
-        self.slice.extend(deals);
+        self.slice.extend(
+            deals
+                .into_iter()
+                .map(|(offset, deal)| ((at + offset) % total, deal)),
+        );
         Ok(true)
     }
 }
@@ -183,7 +193,8 @@ impl<F: FnMut(&str) -> Result<Vec<u8>, String>> LibraryDeals<F> {
 impl<F: FnMut(&str) -> Result<Vec<u8>, String>> dealer_run::DealStream for LibraryDeals<F> {
     fn next_deal(&mut self) -> Result<Option<SolvedDeal>, String> {
         loop {
-            if let Some(deal) = self.slice.pop_front() {
+            if let Some((record, deal)) = self.slice.pop_front() {
+                self.last_record = Some(record);
                 return Ok(Some(dealer_run::solved(deal)));
             }
             if !self.next_slice()? {
@@ -200,6 +211,13 @@ impl<F: FnMut(&str) -> Result<Vec<u8>, String>> dealer_run::DealStream for Libra
 
     fn report(&self) -> InputReport {
         self.report.clone()
+    }
+
+    fn provenance(&self) -> Option<dealer_run::Provenance> {
+        self.last_record.map(|record| dealer_run::Provenance {
+            record,
+            rotation: 0,
+        })
     }
 }
 
@@ -274,12 +292,28 @@ mod tests {
         deals
     }
 
+    /// Each deal says which record of the library it is, counting from where
+    /// the seed started and round the ring (#143).
+    #[test]
+    fn each_deal_says_which_record_it_is() {
+        for seed in [0u32, 7] {
+            let (mut library, _) = stream(seed);
+            let first = Start::Seed(seed).record(10);
+            let mut records = Vec::new();
+            while library.next_deal().expect("the fixture reads").is_some() {
+                records.push(library.provenance().expect("a library knows").record);
+            }
+            let expected: Vec<u64> = (0..10).map(|step| (first + step) % 10).collect();
+            assert_eq!(records, expected, "seed {seed}");
+        }
+    }
+
     /// The whole claim: pulled a slice at a time, the deals are the library's
     /// own, in the order a seed says, once round and no further — the same
     /// deals the command line reads from the whole file with the same seed.
     #[test]
     fn a_stream_reads_the_library_once_round_from_where_the_seed_says() {
-        use dealer_run::deal_input::Take;
+        use dealer_run::deal_input::{Take, Window};
         for seed in [0u32, 1, 7, 42] {
             let (mut library, _) = stream(seed);
             let pulled = drain(&mut library);

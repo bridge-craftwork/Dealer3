@@ -85,7 +85,8 @@ camelCase, because every caller is JavaScript.
     "autoLevel": false,
     "roundRobin": false,
     "params": [],
-    "measureSeconds": 2.5
+    "measureSeconds": 2.5,
+    "rotate": false
   }
 }
 ```
@@ -93,7 +94,32 @@ camelCase, because every caller is JavaScript.
 `format` is `"oneline"`, `"printall"`, `"pbn"` or `"none"`. `params` fills
 `$0`-`$9` and may be left out. `measureSeconds` bounds levelling's
 characterizing pass and may be left out, in which case
-`measure_budget_seconds()` is used. Everything else is required.
+`measure_budget_seconds()` is used. `rotate` (a boolean, default `false`) offers
+each supplied deal in all four rotations — see below — and may be left out.
+Everything else is required.
+
+#### `rotate`: each supplied deal four times
+
+The command line's `--rotate` (#143). With deals supplied to `run_json`, or the
+library read by `run_library_json`, each deal read is tried as read and then
+turned one, two and three seats clockwise (North's hand to East, and so on),
+its double-dummy table turned with it, so nothing is solved and one fetch can
+match a script up to four times. Over shuffled deals it does nothing.
+
+- Each rotation is one deal toward `produce` and `maxGenerate`.
+- Where the library starts is still the seed's, counted in records, so a seed
+  names the same records with or without it.
+- Dealer and vulnerability follow the board as printed, not the rotation: a
+  rotated deal is a different deal, not the same board seen from another seat.
+- The result carries `deal_sources`, parallel to `deals`: `{"record": N,
+  "rotation": R}` for each, the record counting from zero (the library's own
+  number, or for a supplied text file the deal's place among those read). PBN
+  output also carries `[InputRecord]` and `[Rotation]` tags. Without `rotate`
+  neither appears, and the result is what it always was.
+- `input` is reported after the run, as for the library, with a note that the
+  deals were rotated.
+
+A curated set, chosen deal by deal, usually wants it off.
 
 **Unknown fields are refused by name, and so is an unknown `v`.** A misspelled
 setting is the mistake this shape exists to catch: with a positional argument

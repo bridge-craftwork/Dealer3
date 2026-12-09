@@ -67,6 +67,9 @@ export function runEnvelope(script, options = {}) {
   // "use the default budget", and `null` would have to mean the same thing in
   // one more place.
   if (options.measureSeconds != null) settings.measureSeconds = options.measureSeconds
+  // Each supplied deal in all four rotations (#143). Sent only when on, so a
+  // run without it sends exactly what it always did.
+  if (options.rotate) settings.rotate = true
 
   return JSON.stringify({ v: ENVELOPE_VERSION, script, settings })
 }
@@ -123,6 +126,7 @@ export const DOCUMENT_DEFAULTS = Object.freeze({
   params: [],
   ddTags: DD_TAGS_DEFAULT,
   dealSource: 'random',
+  rotate: false,
   newSeedEachRun: false,
   scenario: '',
 })
@@ -155,6 +159,8 @@ export function makeDocument(script, options = {}) {
     params: options.params || [],
     ddTags: options.ddTags || DD_TAGS_DEFAULT,
     dealSource: options.dealSource === 'library' ? 'library' : 'random',
+    // A link leaves it out while it is off: `settingsDelta` drops a default.
+    rotate: !!options.rotate,
     newSeedEachRun: !!options.newSeedEachRun,
   }
   if (options.measureSeconds != null) settings.measureSeconds = options.measureSeconds
@@ -212,6 +218,7 @@ export function readDocument(value) {
     autoLevel: from.autoLevel === true,
     roundRobin: from.roundRobin === true,
     dealSource: from.dealSource === 'library' ? 'library' : 'random',
+    rotate: from.rotate === true,
     newSeedEachRun: from.newSeedEachRun === true,
     scenario: typeof from.scenario === 'string' ? from.scenario : '',
     params: readParams(from.params),

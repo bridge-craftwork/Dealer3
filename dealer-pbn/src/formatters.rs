@@ -177,6 +177,36 @@ pub struct PbnBoard<'a> {
     pub dd_tags: DdTags,
 }
 
+/// A board written by [`format_printpbn`], with tags saying which input
+/// record it was read from and how many seats it was turned (#143).
+///
+/// `[InputRecord "N"]` counts from zero as the input does, and `[Rotation "R"]`
+/// is 0 to 3 seats clockwise. Neither is a standard tag; readers ignore tags
+/// they do not know, as with `[HandType]`. They go straight after `[Board]`,
+/// or at the top if a board somehow has none.
+///
+/// Separate from [`PbnBoard`] so that the struct callers build by name does
+/// not grow a field: only a run that rotates its input writes these.
+pub fn with_source_tags(board: &str, record: u64, rotation: u8) -> String {
+    let tags = format!(
+        "[InputRecord \"{}\"]\n[Rotation \"{}\"]\n",
+        record, rotation
+    );
+    let mut out = String::with_capacity(board.len() + tags.len());
+    let mut placed = false;
+    for line in board.split_inclusive('\n') {
+        out.push_str(line);
+        if !placed && line.starts_with("[Board ") {
+            out.push_str(&tags);
+            placed = true;
+        }
+    }
+    if !placed {
+        return format!("{}{}", tags, board);
+    }
+    out
+}
+
 /// Which double-dummy encoding a PBN export writes.
 ///
 /// The two say the same thing, so this is the consumer's choice rather than
@@ -508,6 +538,28 @@ pub fn format_hand_pbn(hand: &dealer_core::Hand) -> String {
 mod tests {
     use super::*;
     use dealer_core::FastDealGenerator;
+
+    #[test]
+    fn source_tags_go_after_the_board_tag() {
+        let mut gen = FastDealGenerator::new(1);
+        let deal = gen.next_deal();
+        let board = format_printpbn(
+            &deal,
+            &PbnBoard {
+                board_number: 4,
+                ..Default::default()
+            },
+        );
+        let tagged = with_source_tags(&board, 123, 2);
+        assert!(
+            tagged.contains("[Board \"5\"]\n[InputRecord \"123\"]\n[Rotation \"2\"]\n"),
+            "{}",
+            tagged
+        );
+        // Nothing else moves: take the two lines out and the board is as it was.
+        let back = tagged.replace("[InputRecord \"123\"]\n[Rotation \"2\"]\n", "");
+        assert_eq!(back, board);
+    }
 
     #[test]
     fn test_format_printall() {

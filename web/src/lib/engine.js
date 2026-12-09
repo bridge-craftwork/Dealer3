@@ -134,6 +134,8 @@ function runInWorker(script, options) {
         // the starting position instead. The worker does the fetching — see
         // engine.worker.js for why it cannot be done out here.
         source: options.source,
+        // Each supplied deal in all four rotations, its table turned with it.
+        rotate: options.rotate,
         // A plain copy: the caller's array is a Vue ref's, and a reactive
         // proxy cannot be structured-cloned — postMessage fails outright with
         // "[object Object] could not be cloned", which says nothing about
@@ -248,6 +250,10 @@ export async function generate(
     /// solved-deal library, where the seed picks a starting position instead
     /// and every deal arrives with its double-dummy table.
     source = 'random',
+    /// Offer each deal read in all four rotations (#143): as read, then turned
+    /// one, two and three seats clockwise, its table turned with it. Only a
+    /// run that reads deals has anything to turn.
+    rotate = false,
     /// Called with `{ phase, produced, generated, target }` as the run goes.
     onProgress = null,
     /// Called with `{ stage, url, pieces }` as pieces of the library are
@@ -268,6 +274,7 @@ export async function generate(
     measureSeconds,
     ddTags,
     source,
+    rotate,
     params,
     onProgress,
     onLibrary,
@@ -300,6 +307,9 @@ export async function generate(
     // all twenty; a script calling `tricks()` knows the ones it asked for.
     // Nothing is solved to fill this in — it is what the run already paid for.
     ddTricks: raw.dd_tricks || [],
+    // Which library record and rotation each deal is, parallel to `deals`, when
+    // the run rotated its input; `null` otherwise.
+    dealSources: raw.deal_sources || null,
     // Every `HandType_*` the script declares, with its share of this run. When
     // the run was levelled, `natural` is what the measuring pass saw and
     // `delivered` what the keeps produced; in a round robin, `planned` is the

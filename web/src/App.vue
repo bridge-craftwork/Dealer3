@@ -244,6 +244,13 @@
               <input v-model="dealSource" type="radio" name="deal-source" value="library" />
               Pre-solved deals
             </label>
+            <!-- Only beside the library, the one source with deals to turn.
+                 Each deal fetched is tried four ways round, so a narrow
+                 script finds its matches in a quarter of the download. -->
+            <label v-if="dealSource === 'library'" class="check" :title="rotateHint">
+              <input v-model="rotate" type="checkbox" />
+              All four rotations
+            </label>
           </span>
           <label>
             Max generate
@@ -538,6 +545,20 @@ const ddTagsHint = computed(() =>
 // Random by default. Pre-solved costs a download and pays for it only when a
 // script asks a double-dummy question, which almost none do.
 const dealSource = ref(restored?.dealSource || 'random')
+
+// Offer each library deal in all four rotations (#143): as fetched, then turned
+// one, two and three seats clockwise, each with its double-dummy table turned
+// to match. Four candidates per deal downloaded, which is what a narrow script
+// over the library is short of. Off by default, as on the command line.
+const rotate = ref(restored?.rotate ?? false)
+const rotateHint =
+  'Try each pre-solved deal four ways round: as stored, then turned one, two and three seats ' +
+  'clockwise, its double-dummy table turned with it. A narrow script finds its matches in a ' +
+  'quarter of the download. Each rotation counts as a deal; the seed still picks the same ' +
+  'library records. Dealer and vulnerability follow the board number, not the rotation. PBN ' +
+  'output says which record and rotation each board is.'
+/// What the engine is asked for: rotation means nothing over shuffled deals.
+const rotateAsked = computed(() => rotate.value && dealSource.value === 'library')
 
 /// The one line shown while pieces of the library are being fetched, and empty
 /// the rest of the time.
@@ -921,6 +942,7 @@ watch(
     format,
     ddTables,
     dealSource,
+    rotate,
     selectedFile,
     pickerOpen,
     settingsOpen,
@@ -951,6 +973,7 @@ watch(
         format: format.value,
         ddTags: ddTags.value,
         dealSource: dealSource.value,
+        rotate: rotate.value,
         scenario: selectedFile.value,
         pickerOpen: pickerOpen.value,
         settingsOpen: settingsOpen.value,
@@ -1122,6 +1145,7 @@ async function onDownload(kind) {
         // run on screen did — otherwise the file would hold different deals
         // from the ones it was saved from.
         source: dealSource.value,
+        rotate: rotateAsked.value,
       })
       downloadText(
         resultFilename(name, seed.value, 'pbn'),
@@ -1147,6 +1171,7 @@ async function onDownload(kind) {
         format: format.value === 'pbn' ? 'oneline' : format.value,
         params: paramSpecs.value,
         source: dealSource.value,
+        rotate: rotateAsked.value,
       })
       // `printes` first, as it appears on screen: leaving it out would drop
       // what the script printed from the file the user saves.
@@ -1222,6 +1247,7 @@ function currentState() {
     ddTables: ddTables.value,
     roundRobin: roundRobin.value,
     dealSource: dealSource.value,
+    rotate: rotate.value,
     scenario: selectedFile.value,
     paramValues: paramValues.value,
     newSeedEachRun: newSeedEachRun.value,
@@ -1261,6 +1287,7 @@ function documentOptions() {
     // nothing — and would go on saying it after the default had changed.
     measureSeconds: sharedMeasureSeconds(),
     dealSource: dealSource.value,
+    rotate: rotateAsked.value,
     newSeedEachRun: newSeedEachRun.value,
     scenario: selectedFile.value,
   }
@@ -1419,6 +1446,7 @@ function applyDocument(doc) {
   ddTables.value = s.ddTags !== 'none'
   roundRobin.value = s.roundRobin
   dealSource.value = s.dealSource
+  rotate.value = s.rotate === true
   newSeedEachRun.value = s.newSeedEachRun
   selectedFile.value = s.scenario || ''
   // The conversion this is easiest to miss: the link carries the engine's
@@ -1462,6 +1490,7 @@ function restorePrevious() {
   ddTables.value = was.ddTables
   roundRobin.value = was.roundRobin
   dealSource.value = was.dealSource
+  rotate.value = was.rotate ?? false
   selectedFile.value = was.scenario || ''
   paramValues.value = was.paramValues || {}
   newSeedEachRun.value = was.newSeedEachRun ?? false
@@ -1536,6 +1565,7 @@ async function run() {
       // The deals themselves. Everything above is the same either way, which is
       // the point of it being a choice of source rather than a second mode.
       source: dealSource.value,
+      rotate: rotateAsked.value,
       signal: abort.signal,
       onProgress: (report) => {
         phases.value = { ...phases.value, [report.phase]: report }

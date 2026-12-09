@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`--rotate`: each supplied deal in all four rotations** (#143). With
+  `--input-deals`, every deal read is tried as read and then turned one, two
+  and three seats clockwise, its double-dummy table turned with it, so a
+  library record can satisfy a script up to four times with nothing solved.
+  Each rotation is one deal toward `-p` and `-g`; the seed, `--input-offset`
+  and `--input-limit` still count records, so a seed names the same records.
+  Dealer and vulnerability follow the board as printed. PBN output gains
+  `[InputRecord]` and `[Rotation]` tags. The same setting is `rotate` in the
+  WASM run envelope (still version 1; the result then carries `deal_sources`)
+  and "All four rotations" beside Pre-solved deals on the web page. Off by
+  default, and a run without it is unchanged.
+  - For Rust callers of `dealer-run`: `dealer_run::Rotated` wraps any
+    `DealStream`, `InputDeals::rotated()` applies it to what
+    `open_input_deals` returns, `DealStream::provenance()` (defaulted, so
+    existing implementations still compile) and `Produced::provenance()` say
+    where a deal came from, and `deal_input::library_records` numbers a
+    library's deals. `dealer_dds::DealTricks::rotated` and
+    `dealer_pbn::with_source_tags` are new too.
+
 ### Fixed
 - **The web page's PBS tab showed a leveled scenario's stock script instead of
   the one PBS publishes** (#132). Every script was fetched from `dlr/`, but PBS

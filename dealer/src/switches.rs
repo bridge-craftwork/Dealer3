@@ -584,6 +584,22 @@ pub const SWITCH_ROWS: &[SwitchRow] = &[
              then count twice; the run says when that happened.",
         ),
     },
+    SwitchRow {
+        short: "",
+        long: "--rotate",
+        group: "Reading deals in",
+        what: "Offer each supplied deal in all four rotations",
+        dealer_exe: Origin::Absent,
+        dealer_v2: Origin::Absent,
+        note: Some(
+            "Each deal read is tried as read, then turned one, two and three seats clockwise, \
+             its double-dummy table turned with it. Each rotation is one deal toward `-p` and \
+             `-g`; the seed, `--input-offset` and `--input-limit` still count records, so a \
+             seed names the same records. Dealer and vulnerability follow the board as \
+             printed. PBN output carries `[InputRecord]` and `[Rotation]` tags. Off by \
+             default; a curated set usually wants it off.",
+        ),
+    },
     // ---- Recognised but not supported -------------------------------------
     // Declared to clap as hidden arguments purely so the program can explain
     // itself. The dealer3 column derives "rejected" from that hidden flag, so

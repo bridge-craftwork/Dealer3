@@ -168,6 +168,24 @@ struct Args {
     #[arg(long = "input-limit", value_name = "N")]
     input_limit: Option<usize>,
 
+    /// Offer each supplied deal in all four rotations
+    ///
+    /// Every deal read from --input-deals is tried as read, then turned one,
+    /// two and three seats clockwise (North's hand to East, and so on), each
+    /// with its double-dummy table turned to match, so nothing is solved. One
+    /// record can then satisfy a script up to four times.
+    ///
+    /// Each rotation is one deal toward -p and -g. --input-offset, --input-limit
+    /// and the seed still count records, so a seed names the same records with
+    /// or without this. Dealer and vulnerability follow the board number as
+    /// printed, not the rotation: a rotated deal is a different deal, not the
+    /// same board seen from another seat. PBN output says where each board
+    /// came from in [InputRecord] and [Rotation] tags.
+    ///
+    /// Off by default. A curated set, chosen deal by deal, usually wants it off.
+    #[arg(long = "rotate")]
+    rotate: bool,
+
     /// Level this scenario and run it, in one go
     ///
     /// Deals it once to find out what it does — how often each `HandType_*`
@@ -522,6 +540,7 @@ fn open_input_deals(
     source: &str,
     window: dealer_run::deal_input::Window,
     seed_given: bool,
+    rotate: bool,
 ) -> dealer_run::InputDeals {
     let opened = dealer_run::open_input_deals(source, window).unwrap_or_else(|e| {
         eprintln!("Error {}", e);
@@ -536,9 +555,43 @@ fn open_input_deals(
         if seed_given && report.format != "zrd" {
             eprintln!("Warning: --seed is ignored when using --input-deals");
         }
-        report_input_deals(report, deals.len(), source);
+        // Rotated deals are streamed, and their report comes after the run
+        // with a library's, so it is said once rather than twice.
+        if !rotate {
+            report_input_deals(report, deals.len(), source);
+        }
     }
-    opened
+    if rotate {
+        opened.rotated()
+    } else {
+        opened
+    }
+}
+
+/// A board `--interleave` holds until every deal is in: the hand type it
+/// matched, the deal, its table if known, and where it came from.
+type HeldBoard = (
+    Option<String>,
+    Deal,
+    Option<bridge_types::DdTable>,
+    Option<dealer_run::Provenance>,
+);
+
+/// A rendered board with where it came from, when the run rotates its input
+/// and the format has somewhere to say so. Only PBN does: its tags are made for
+/// it, while the line formats would have to change shape to carry it.
+fn tag_source(
+    board: String,
+    format: OutputFormat,
+    rotate: bool,
+    provenance: Option<dealer_run::Provenance>,
+) -> String {
+    match (rotate, format, provenance) {
+        (true, OutputFormat::PrintPBN, Some(from)) => {
+            dealer_pbn::with_source_tags(&board, from.record, from.rotation)
+        }
+        _ => board,
+    }
 }
 
 /// What reading supplied deals found, written to stderr.
@@ -1711,6 +1764,7 @@ fn main() {
             for (switch, given) in [
                 ("--input-offset", args.input_offset.is_some()),
                 ("--input-limit", args.input_limit.is_some()),
+                ("--rotate", args.rotate),
             ] {
                 if given {
                     eprintln!(
@@ -1763,7 +1817,7 @@ fn main() {
         let mut input_deals: Option<dealer_run::InputDeals> = args
             .input_deals
             .as_deref()
-            .map(|source| open_input_deals(source, input_window, args.seed.is_some()));
+            .map(|source| open_input_deals(source, input_window, args.seed.is_some(), args.rotate));
 
         // The switch wins over the script, as `-s` does over `seed`. Without
         // either, the script's own `_Share` declarations answer — and those
@@ -1800,7 +1854,7 @@ fn main() {
             /// `Copy`, and the alternative is `--interleave` quietly writing
             /// PBN without the analysis every other path writes — a difference
             /// nobody would think to look for.
-            held: Vec<(Option<String>, Deal, Option<bridge_types::DdTable>)>,
+            held: Vec<HeldBoard>,
             printed_deals: Vec<Deal>,
             produced: usize,
             /// The progress meter's last report, in deals.
@@ -1914,6 +1968,7 @@ fn main() {
                             hand_type.map(str::to_string),
                             deal.deal.clone(),
                             deal.dd_table(),
+                            deal.provenance(),
                         ));
                     } else if self.print_deals {
                         // Bound rather than passed inline: the renderer borrows
@@ -1921,18 +1976,23 @@ fn main() {
                         let table = deal.dd_table();
                         print!(
                             "{}",
-                            render_board(
-                                deal.deal,
-                                self.produced,
-                                hand_type,
+                            tag_source(
+                                render_board(
+                                    deal.deal,
+                                    self.produced,
+                                    hand_type,
+                                    self.output_format,
+                                    self.dealer_position.map(|d| d.into()),
+                                    self.vulnerability.map(|v| v.into()),
+                                    self.title.as_deref(),
+                                    self.seed,
+                                    self.args.input_file.as_deref(),
+                                    table.as_ref(),
+                                    self.args.dd_tags,
+                                ),
                                 self.output_format,
-                                self.dealer_position.map(|d| d.into()),
-                                self.vulnerability.map(|v| v.into()),
-                                self.title.as_deref(),
-                                self.seed,
-                                self.args.input_file.as_deref(),
-                                table.as_ref(),
-                                self.args.dd_tags,
+                                self.args.rotate,
+                                deal.provenance(),
                             )
                         );
                     }
@@ -2133,7 +2193,7 @@ fn main() {
         // rather than meeting them as they happen to fall.
         if args.interleave && !held.is_empty() {
             let mut buckets: Vec<(Option<String>, Vec<usize>)> = Vec::new();
-            for (index, (hand_type, _, _)) in held.iter().enumerate() {
+            for (index, (hand_type, _, _, _)) in held.iter().enumerate() {
                 match buckets.iter_mut().find(|(name, _)| name == hand_type) {
                     Some((_, deals)) => deals.push(index),
                     None => buckets.push((hand_type.clone(), vec![index])),
@@ -2164,21 +2224,26 @@ fn main() {
                 if !print_deals {
                     continue;
                 }
-                let (hand_type, deal, table) = &held[index];
+                let (hand_type, deal, table, from) = &held[index];
                 print!(
                     "{}",
-                    render_board(
-                        deal,
-                        position,
-                        hand_type.as_deref(),
+                    tag_source(
+                        render_board(
+                            deal,
+                            position,
+                            hand_type.as_deref(),
+                            output_format,
+                            dealer_position.map(|d| d.into()),
+                            vulnerability.map(|v| v.into()),
+                            title.as_deref(),
+                            seed,
+                            args.input_file.as_deref(),
+                            table.as_ref(),
+                            args.dd_tags,
+                        ),
                         output_format,
-                        dealer_position.map(|d| d.into()),
-                        vulnerability.map(|v| v.into()),
-                        title.as_deref(),
-                        seed,
-                        args.input_file.as_deref(),
-                        table.as_ref(),
-                        args.dd_tags,
+                        args.rotate,
+                        *from,
                     )
                 );
             }
@@ -2205,7 +2270,11 @@ fn main() {
             out.push_str(&format!("  \"produced\": {},\n", produced));
             match args.input_deals {
                 Some(ref source) => {
-                    out.push_str(&format!("  \"input_deals\": {},\n", json_string(source)))
+                    out.push_str(&format!("  \"input_deals\": {},\n", json_string(source)));
+                    // Only when on, so a run without it writes what it always did.
+                    if args.rotate {
+                        out.push_str("  \"rotate\": true,\n");
+                    }
                 }
                 None => out.push_str(&format!("  \"seed\": {},\n", seed)),
             }

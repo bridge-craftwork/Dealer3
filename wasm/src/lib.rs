@@ -303,6 +303,22 @@ struct GenerateResult {
     /// What the supplied deals turned out to be. Present only for
     /// [`generate_from_deals`]; a run that shuffles reads nothing.
     input: Option<InputSummary>,
+    /// Where each returned deal came from, parallel to `deals`: the record it
+    /// was read from and how many seats it was turned. Present only when the
+    /// run was asked to `rotate`, so a run without it returns what it always
+    /// did (#143).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    deal_sources: Option<Vec<Option<DealSourceResult>>>,
+}
+
+/// Which record a returned deal was read from, and which rotation of it.
+#[derive(Serialize)]
+struct DealSourceResult {
+    /// Counting from zero: the library's own record number, or for a file the
+    /// deal's place among the deals read.
+    record: u64,
+    /// Seats turned clockwise, 0 to 3.
+    rotation: u8,
 }
 
 /// What arrived, when the caller supplied the deals rather than a seed.
@@ -526,6 +542,8 @@ struct Held {
     table: Option<bridge_types::DdTable>,
     /// The same, as a grid: rows `N, E, S, W`, columns `C, D, H, S, NT`.
     cells: Option<[[u8; 5]; 4]>,
+    /// Which record and rotation, when the stream it came from said.
+    from: Option<dealer_run::Provenance>,
 }
 
 /// A page's side of a run: it holds deals, collects what the script printed,
@@ -684,6 +702,7 @@ impl RunHost for Page<'_> {
                 deal: deal.deal.clone(),
                 table: deal.dd_table(),
                 cells: deal.dd_cells(),
+                from: deal.provenance(),
             });
         }
         Ok(())
@@ -757,6 +776,11 @@ struct RunSettings {
     /// Absent means [`MEASURE_BUDGET_MS`], as it did when this was an argument.
     #[serde(default)]
     measure_seconds: Option<f64>,
+    /// Offer each supplied deal in all four rotations, its table turned with
+    /// it (#143). Absent means off, which is a run as it always was. Over
+    /// shuffled deals it does nothing, as there is nothing supplied to turn.
+    #[serde(default)]
+    rotate: bool,
     /// Which double-dummy tags a PBN export carries: `none`, `optimum`,
     /// `tricks` or `both`. Absent means `optimum`, which is what `--dd-tags`
     /// defaults to — so the page and the command line write the same file.
@@ -960,6 +984,7 @@ fn run_script(
         params,
         measure_seconds,
         dd_tags,
+        rotate,
     } = settings;
 
     let format = Format::parse(&format)?;
@@ -989,12 +1014,30 @@ fn run_script(
 
     // Split before the script is read, so the statements can be checked against
     // what the run is actually going to deal from.
+    //
+    // Rotated deals are always streamed, whatever they came from, because a
+    // stream is what says which record and rotation each one is. What was read
+    // is then reported after the run, as a library's is.
     let (given, streamed, input) = match source {
         DealSource::Shuffled => (None, None, None),
+        DealSource::Supplied { deals, report } if rotate => (
+            None,
+            Some(
+                Box::new(dealer_run::Rotated::new(dealer_run::rotate::Listed::new(
+                    deals, report,
+                ))) as Box<dyn dealer_run::DealStream>,
+            ),
+            None,
+        ),
         DealSource::Supplied { deals, report } => {
             let summary = InputSummary::new(&report, deals.len());
             (Some(deals), None, Some(summary))
         }
+        DealSource::Streamed(stream) if rotate => (
+            None,
+            Some(Box::new(dealer_run::Rotated::new(stream)) as Box<dyn dealer_run::DealStream>),
+            None,
+        ),
         DealSource::Streamed(stream) => (None, Some(stream), None),
     };
     // Whether this run is dealing its own cards rather than reading cards it
@@ -1190,10 +1233,24 @@ fn run_script(
     let mut deals = Vec::with_capacity(order.len());
     let mut deal_types = Vec::with_capacity(order.len());
     let mut dd_tricks = Vec::with_capacity(order.len());
+    let mut deal_sources = Vec::with_capacity(if rotate { order.len() } else { 0 });
     for (position, index) in order.into_iter().enumerate() {
         let held = &page.held[index];
         let label = held.hand_type.map(|i| labels[i].as_str());
-        deals.push(format.render(&held.deal, position, &output, label, held.table.as_ref()));
+        let mut rendered = format.render(&held.deal, position, &output, label, held.table.as_ref());
+        if rotate {
+            // Where it came from, in the tags a PBN reader keeps; the line
+            // formats would have to change shape to carry it, so they get it
+            // only in `deal_sources`.
+            if let (Format::Pbn, Some(from)) = (format, held.from) {
+                rendered = dealer_pbn::with_source_tags(&rendered, from.record, from.rotation);
+            }
+            deal_sources.push(held.from.map(|from| DealSourceResult {
+                record: from.record,
+                rotation: from.rotation,
+            }));
+        }
+        deals.push(rendered);
         deal_types.push(label.map(str::to_string));
         dd_tricks.push(dd_cells_for_page(&held.cells));
     }
@@ -1335,6 +1392,7 @@ fn run_script(
         }),
         seconds: (now_ms() - started) / 1000.0,
         input,
+        deal_sources: rotate.then_some(deal_sources),
     };
     serde_json::to_string(&result).map_err(|e| e.to_string())
 }
@@ -2052,6 +2110,56 @@ mod tests {
             },
         })
         .to_string()
+    }
+
+    /// A run over `deals` in PBN, with `rotate` on or off.
+    fn rotated_run(deals: &[u8], rotate: bool) -> serde_json::Value {
+        let mut envelope: serde_json::Value =
+            serde_json::from_str(&settings_for("condition 1\n", 1000, 1_000_000, "pbn"))
+                .expect("a test envelope parses");
+        if rotate {
+            envelope["settings"]["rotate"] = serde_json::Value::Bool(true);
+        }
+        let json = run_envelope(&envelope.to_string(), Some(deals), None).expect("should run");
+        serde_json::from_str(&json).expect("the result parses")
+    }
+
+    #[test]
+    fn rotate_offers_each_supplied_deal_four_times_and_says_where_from() {
+        let plain = rotated_run(LIBRARY, false);
+        assert!(
+            plain.get("deal_sources").is_none(),
+            "without rotate the result is what it always was"
+        );
+        assert_eq!(plain["produced"], 10);
+
+        let turned = rotated_run(LIBRARY, true);
+        assert_eq!(turned["produced"], 40, "four deals per record");
+        assert_eq!(turned["generated"], 40);
+        let sources = turned["deal_sources"].as_array().expect("sources listed");
+        assert_eq!(sources.len(), 40);
+        for (index, source) in sources.iter().enumerate() {
+            assert_eq!(source["record"], (index / 4) as u64);
+            assert_eq!(source["rotation"], (index % 4) as u64);
+        }
+        // Rotation 0 is the deal as read; the PBN carries the tags.
+        let deals = turned["deals"].as_array().expect("deals listed");
+        let plain_deals = plain["deals"].as_array().expect("deals listed");
+        let deal_tag = |pbn: &serde_json::Value| {
+            pbn.as_str()
+                .and_then(|text| text.lines().find(|line| line.starts_with("[Deal ")))
+                .map(str::to_string)
+        };
+        assert_eq!(deal_tag(&deals[4]), deal_tag(&plain_deals[1]));
+        assert_ne!(deal_tag(&deals[5]), deal_tag(&plain_deals[1]));
+        assert!(deals[5]
+            .as_str()
+            .is_some_and(|pbn| pbn.contains("[InputRecord \"1\"]\n[Rotation \"1\"]")));
+        // Every rotation arrives with its table, turned rather than solved.
+        assert!(turned["dd_tricks"]
+            .as_array()
+            .is_some_and(|tables| tables.iter().all(|t| !t.is_null())));
+        assert_eq!(input(&turned)["read"], 10, "ten records were read");
     }
 
     /// The `input` block, which every supplied run must carry.

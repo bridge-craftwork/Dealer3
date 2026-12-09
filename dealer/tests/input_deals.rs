@@ -1133,3 +1133,173 @@ fn a_generated_deal_nobody_asked_about_is_not_solved_to_fill_a_tag() {
         out.stdout
     );
 }
+
+// --- Every deal in four rotations (#143) -----------------------------------
+
+/// A one-line deal's four hands, in N, E, S, W order.
+fn hands(line: &str) -> Vec<String> {
+    let words: Vec<&str> = line.split_whitespace().collect();
+    vec![
+        words[1].to_string(),
+        words[3].to_string(),
+        words[5].to_string(),
+        words[7].to_string(),
+    ]
+}
+
+#[test]
+fn rotate_offers_each_library_deal_four_times_clockwise() {
+    let library = temp_binary("rotate-library", "zrd", LIBRARY);
+    let path = library.to_str().expect("utf-8 path");
+
+    let plain = deal_lines(&library_run(path, &["--input-offset", "0"]));
+    let turned = deal_lines(&library_run(path, &["--input-offset", "0", "--rotate"]));
+    assert_eq!(turned.len(), 40, "four deals per record");
+    for (record, original) in plain.iter().enumerate() {
+        let four = &turned[record * 4..record * 4 + 4];
+        assert_eq!(&four[0], original, "rotation 0 is the deal as read");
+        let from = hands(original);
+        for (steps, rotated) in four.iter().enumerate() {
+            let to = hands(rotated);
+            for seat in 0..4 {
+                assert_eq!(
+                    to[(seat + steps) % 4],
+                    from[seat],
+                    "record {} rotation {}: a hand moves {} seats clockwise",
+                    record,
+                    steps,
+                    steps
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn rotate_reads_the_same_records_for_the_same_seed() {
+    // The window counts records, so a seed names the same records with or
+    // without rotations; only what is made of each one changes.
+    let library = temp_binary("rotate-seed", "zrd", LIBRARY);
+    let path = library.to_str().expect("utf-8 path");
+
+    let plain = deal_lines(&library_run(path, &["-s", "3", "--input-limit", "4"]));
+    let turned = deal_lines(&library_run(
+        path,
+        &["-s", "3", "--input-limit", "4", "--rotate"],
+    ));
+    assert_eq!(plain.len(), 4);
+    assert_eq!(turned.len(), 16);
+    let firsts: Vec<String> = turned.iter().step_by(4).cloned().collect();
+    assert_eq!(firsts, plain);
+
+    // And each rotation is a deal toward -g and -p.
+    let capped = deal_lines(&library_run(
+        path,
+        &["--input-offset", "0", "-g", "6", "--rotate"],
+    ));
+    assert_eq!(capped.len(), 6, "-g counts rotations");
+    let produced = deal_lines(&library_run(
+        path,
+        &["--input-offset", "0", "-p", "5", "--rotate"],
+    ));
+    assert_eq!(produced.len(), 5, "-p counts rotations");
+}
+
+#[test]
+fn rotate_says_where_each_pbn_board_came_from() {
+    let out = library_pbn("rotate-pbn", &["--rotate", "--input-offset", "2"]);
+    assert!(out.success, "{}", out.stderr);
+    let tags: Vec<&str> = out
+        .stdout
+        .lines()
+        .filter(|line| line.starts_with("[InputRecord ") || line.starts_with("[Rotation "))
+        .collect();
+    assert_eq!(
+        tags,
+        [
+            "[InputRecord \"2\"]",
+            "[Rotation \"0\"]",
+            "[InputRecord \"2\"]",
+            "[Rotation \"1\"]",
+            "[InputRecord \"2\"]",
+            "[Rotation \"2\"]",
+        ],
+        "{}",
+        out.stdout
+    );
+    // Dealer follows the board as printed: board 2 is East's, rotation or not.
+    let dealers: Vec<&str> = out
+        .stdout
+        .lines()
+        .filter(|line| line.starts_with("[Dealer "))
+        .collect();
+    assert_eq!(
+        dealers,
+        ["[Dealer \"N\"]", "[Dealer \"E\"]", "[Dealer \"S\"]"]
+    );
+    // Every board still carries a table: turned with the deal, not dropped.
+    assert_eq!(
+        out.stdout
+            .lines()
+            .filter(|line| line.starts_with("N NT"))
+            .count(),
+        3
+    );
+
+    let plain = library_pbn("rotate-pbn-off", &["--input-offset", "2"]);
+    assert!(
+        !plain.stdout.contains("[InputRecord ") && !plain.stdout.contains("[Rotation "),
+        "without --rotate nothing new is written:\n{}",
+        plain.stdout
+    );
+}
+
+#[test]
+fn rotate_works_on_text_input_and_reports_once() {
+    let deals = temp_file("rotate-text-deals", ONELINE_CORPUS);
+    let script = temp_file("rotate-text-script", FILTER);
+    let out = run(
+        &[
+            script.to_str().expect("utf-8 path"),
+            "--input-deals",
+            deals.to_str().expect("utf-8 path"),
+            "-f",
+            "oneline",
+            "--rotate",
+        ],
+        None,
+    );
+    assert!(out.success, "{}", out.stderr);
+    // Each deal's four rotations put each hand at North once, so this counts
+    // the hands of 13+ across all six deals rather than North's alone.
+    let thirteen_plus = ONELINE_CORPUS
+        .lines()
+        .flat_map(hands)
+        .filter(|hand| {
+            hand.chars()
+                .map(|c| match c {
+                    'A' => 4,
+                    'K' => 3,
+                    'Q' => 2,
+                    'J' => 1,
+                    _ => 0,
+                })
+                .sum::<u32>()
+                >= 13
+        })
+        .count();
+    assert_eq!(count_deals(&out.stdout), thirteen_plus, "{}", out.stdout);
+    assert!(
+        out.stderr.contains("four rotations"),
+        "the rotation is said:\n{}",
+        out.stderr
+    );
+}
+
+#[test]
+fn rotate_needs_input_deals() {
+    let script = temp_file("rotate-alone", "condition 1\n");
+    let out = run(&[script.to_str().expect("utf-8 path"), "--rotate"], None);
+    assert!(!out.success, "--rotate alone should be refused");
+    assert!(out.stderr.contains("needs --input-deals"), "{}", out.stderr);
+}
