@@ -272,8 +272,8 @@ pub const SWITCH_ROWS: &[SwitchRow] = &[
         group: "Output",
         what: "Upper-case the honour cards in output",
         dealer_exe: Origin::Same,
-        dealer_v2: Origin::Absent,
-        note: Some("Accepted and ignored, because it does nothing in dealer.exe either: `-u` sets a flag read only by the `representation` macro in `dealer.c`, and that macro is never invoked — every output path uses `ucrep` directly. Verified; the reference binary's output is byte-identical with and without it. dealer3's honours are upper case too, so the switch is accepted rather than refused and a command line carrying it still runs. `-v` says so."),
+        dealer_v2: Origin::Same,
+        note: Some("Accepted and ignored, because it does nothing in dealer.exe either: `-u` sets a flag read only by the `representation` macro in `dealer.c`, and that macro is never invoked — every output path uses `ucrep` directly. Verified; the reference binary's output is byte-identical with and without it. dealer3's honours are upper case too, so the switch is accepted rather than refused and a command line carrying it still runs. `-v` says so. DealerV2_4 also accepts it and ignores it: `u` is in its option string and `mainsubs.c:212-214` toggles a flag that only a debug print reads (from the source; not run)."),
     },
     SwitchRow {
         short: "",
@@ -923,10 +923,8 @@ mod tests {
 
     /// Rows that disagree with the fixture and are waiting on a decision. An
     /// entry here must really disagree, so the list cannot outlive the problem.
-    ///
-    /// `-u`: DealerV2_4 accepts it (`mainsubs.c:212`, toggling a flag that only a
-    /// debug print reads), while its manual-derived write-up calls it dropped.
-    const KNOWN_DISAGREEMENTS: &[(&str, &str)] = &[("-u", "dealer_v2")];
+    /// Empty: the last one, `-u` in DealerV2_4, was decided as `Origin::Same`.
+    const KNOWN_DISAGREEMENTS: &[(&str, &str)] = &[];
 
     /// The check that would have stopped the phantom `-l` in DealerV2_4 on the
     /// day it was written: a switch we say a program has is in its option

@@ -19,23 +19,23 @@ These switches work the same way in both dealer.exe and DealerV2_4:
 | `-v` | Verbose | Toggle statistics output at end of run |
 | `-V` | Version info | Display version and exit |
 | `-m` | Progress meter | Show progress during long runs |
+| `-u` | Upper/lowercase AKQJT | Accepted and ignored by both: a no-op in dealer.exe, and in V2_4 (`mainsubs.c:212-214`) it toggles a flag that only a debug print reads |
 
-**Total: 9 switches**
+**Total: 10 switches**
 
 ---
 
 ## 2. dealer.exe Only (Not in DealerV2_4)
 
-These switches exist in dealer.exe but were NOT included in DealerV2_4:
+These switches exist in dealer.exe but were NOT included in DealerV2_4. (An earlier version of this list had `-u` here, as dropped; V2_4 does accept it — it is in `OPTSTR`, `mainsubs.c:17` — and ignores it, so it is now under "Same in Both".)
 
 | Switch | Description | Reason Not in V2_4 |
 |--------|-------------|-------------------|
-| `-u` | Upper/lowercase AKQJT | Cosmetic feature, low priority |
 | `-2` | 2-way swapping (E/W) | Implemented. Refused with a predeal to East or West |
 | `-3` | 3-way swapping (E/W/S) | Implemented. `predeal north` still works |
 | `-e` | Exhaust mode (alpha) | Experimental, never completed |
 
-**Total: 4 switches**
+**Total: 3 switches**
 
 **Note**: Swapping modes (`-2`, `-3`) were replaced in V2_4 with the `-x MODE` switch, though V2_4's implementation may differ.
 
@@ -143,7 +143,7 @@ tracks ZRD, which is the one with a published spec and a reference decoder.
 ## Key Insights
 
 ### Backward Compatibility
-- **70% compatible**: Core switches (`-p`, `-g`, `-s`, `-h`, `-0`, `-q`, `-v`, `-V`, `-m`) work identically
+- **77% compatible**: Core switches (`-p`, `-g`, `-s`, `-h`, `-0`, `-q`, `-v`, `-V`, `-m`) work identically, and `-u` is accepted and ignored by both
 - **1 breaking change**: `-l` switch has completely different meaning
 - **Deprecated features**: Swapping modes (`-2`, `-3`) and exhaust mode (`-e`) not ported to V2_4
 
@@ -213,9 +213,9 @@ Based on this analysis, dealer3 should:
 | No swapping (`-0`) | ✅ Yes | Identical |
 | 2-way swap (`-2`) | ✅ Yes | dealer3 keeps `-2`; V2_4 spells it `-x 2` |
 | 3-way swap (`-3`) | ✅ Yes | dealer3 keeps `-3`; V2_4 spells it `-x 3` |
-| Upper/lowercase (`-u`) | ❌ No | Cosmetic, dropped |
+| Upper/lowercase (`-u`) | ✅ Yes | Accepted and ignored, as in dealer.exe (`mainsubs.c:212-214`) |
 | Exhaust mode (`-e`) | ❌ No | Experimental, never finished |
 | Library mode (`-l`) | ✅ dealer.exe only | DealerV2_4 has no `-l`; its library switch is `-L` (ZRD) |
 
-**Coverage: 9/13 (69%) of dealer.exe switches work identically in V2_4**
+**Coverage: 10/13 (77%) of dealer.exe switches work identically in V2_4**
 
