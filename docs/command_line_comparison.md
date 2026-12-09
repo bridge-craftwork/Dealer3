@@ -53,7 +53,7 @@ In the dealer3 column ✅ is implemented and ⚠️ means the switch is parsed a
 
 | Switch | What it does | dealer3 | dealer.exe | DealerV2_4 | Notes |
 |---|---|---|---|---|---|
-| `-u` | Upper-case the honour cards in output | ✅ | ✅ | — | Accepted and ignored, because it does nothing in dealer.exe either: `-u` sets a flag read only by the `representation` macro in `dealer.c`, and that macro is never invoked — every output path uses `ucrep` directly. Verified; the reference binary's output is byte-identical with and without it. dealer3's honours are upper case too, so the switch is accepted rather than refused and a command line carrying it still runs. `-v` says so. |
+| `-u` | Upper-case the honour cards in output | ✅ | ✅ | ✅ | Accepted and ignored, because it does nothing in dealer.exe either: `-u` sets a flag read only by the `representation` macro in `dealer.c`, and that macro is never invoked — every output path uses `ucrep` directly. Verified; the reference binary's output is byte-identical with and without it. dealer3's honours are upper case too, so the switch is accepted rather than refused and a command line carrying it still runs. `-v` says so. DealerV2_4 also accepts it and ignores it: `u` is in its option string and `mainsubs.c:212-214` toggles a flag that only a debug print reads (from the source; not run). |
 | `--interleave` | Order the output so each hand type appears before any repeats | ✅ | — | — | Needs `HandType_*` variables to classify against. Rare types are spread across the run rather than exhausted early. See `docs/leveling-guide.md`. |
 | `-f`, `--format` | Output format | ✅ | — | — | The original selects a format with an `action` statement instead. `-f none` writes no deals and keeps the statistics, for a run that only wants its `average` and `frequency` results. |
 | `--dd-tags` | Which double-dummy tags a PBN export writes | ✅ | — | — | dealer3's own. `none`, `optimum` (the default), `tricks` or `both`: the two PBN encodings are redundant and which one a consumer wants depends on the consumer. Only for a deal that already knows all twenty cells — one read from a solved library, or one whose script asked for every cell. Nothing is solved to fill a tag, so choosing an output format never decides how long a run takes. |
@@ -134,8 +134,10 @@ getopt (argc, argv, "023ehuvmqXp:g:s:l:V")
 line is not a reliable source for what it accepts.
 
 DealerV2_4's column comes from `dealer_vs_dealer2_switches.md`, compiled from
-its manual, and has not been re-verified against a V2_4 build. Treat it as the
-weaker of the two columns.
+its manual. Treat it as the weaker of the two columns. Both are now tested for
+whether a switch exists at all, against option strings read from each program's
+source (`dealer/tests/data/reference_option_strings.txt`), but not for what it
+means there.
 
 ## The `-v` breaking change
 
