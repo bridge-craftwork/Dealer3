@@ -69,6 +69,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   default.
 
 ### Added
+- **The web page's History tab exports scripts as JSON and imports them back**
+  (#100). Browser storage is not permanent, so History now has a backup that is
+  a file. **Export this script** downloads the editor's document with its last
+  runtime; **Export all** downloads every version of every script; **Import…**
+  takes either kind of file and refuses the whole file if any of it cannot be
+  read, leaving the editor alone. Import joins a script to the entry with its
+  name or the same text and keeps the file's dates, so importing a file twice
+  changes nothing; History's 30-script and 5-version limits still apply.
+  - Each History revision now remembers how its last successful run went
+    (`lastRun`: seconds, generated, produced, when), to have a runtime to
+    export. Older stored history reads fine without it.
 - **The web page's hand records show the double-dummy table, when the deal has
   one** (#129). A deal that arrived solved — from the pre-solved library, or
   from a PBN carrying `[OptimumResultTable]` or `[DoubleDummyTricks]` — draws
