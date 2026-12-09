@@ -632,10 +632,18 @@ pub const FUNCTION_DOCS: &[FunctionDoc] = &[
         name: "imps",
         group: "Double-dummy and scoring",
         signature: "imps(scoredifference)",
-        summary: "Converts a difference between two scores into IMPs, by the standard table.",
+        summary: "Converts a difference between two scores into IMPs, by the WBF scale.",
         example: "imps(score(nv, x4S, 10) - score(nv, x3N, 9)) >= 1",
         alias_of: None,
-        note: None,
+        note: Some(
+            "Each band runs up to and including its top score: 0–10 is 0 IMPs, 20–40 is 1, \
+             50–80 is 2, then 120, 160, 210, 260, 310, 360, 420 (9 IMPs), 490, 590, 740, \
+             890, 1090, 1290 (15 IMPs), 1490, 1740, 1990, 2240, 2490, 2990, 3490 and 3990 \
+             (23 IMPs), and 4000 or more is 24. A negative difference gives negative IMPs. \
+             This is the scale ACBL, the EBU and the WBF all use. DealerV2_4's table has \
+             1190 where the scale has 1290, so it scores 1200–1290 as 16 IMPs; dealer3 \
+             gives 15 there, on purpose.",
+        ),
     },
     FunctionDoc {
         name: "par",

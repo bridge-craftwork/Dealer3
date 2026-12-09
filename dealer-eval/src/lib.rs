@@ -11,42 +11,33 @@ use dealer_parser::{
 use rustc_hash::FxHashMap;
 use std::cell::RefCell;
 
-/// IMP conversion table (from DealerV2_4)
-/// Maps score differences to IMP values
-/// Table[i] represents the minimum score difference for (i+1) IMPs
+/// The WBF IMP scale, as the upper bound of each band.
+///
+/// `IMP_TABLE[i]` is the largest score difference worth `i` IMPs: 0–10 is 0,
+/// 20–40 is 1, and so on up to 3500–3990 for 23, with anything from 4000 up
+/// worth 24. This is the scale ACBL, EBU and the WBF all use, and has been
+/// since 1962 (#142).
+///
+/// DealerV2_4's `imp_tbl` is read the same way (`imps()` in `dealeval_subs.c`
+/// returns the first `i` with `imp_tbl[i] >= |diff|`), but has `1190` where the
+/// WBF band ends at `1290`, so it scores 1200–1290 as 16 IMPs. dealer3 follows
+/// the WBF there, on purpose.
 const IMP_TABLE: [i32; 24] = [
-    10, 40, 80, 120, 160, 210, 260, 310, 360, 410, 490, 590, 740, 890, 1090, 1190, 1490, 1740,
+    10, 40, 80, 120, 160, 210, 260, 310, 360, 420, 490, 590, 740, 890, 1090, 1290, 1490, 1740,
     1990, 2240, 2490, 2990, 3490, 3990,
 ];
 
-/// Convert score difference to IMPs
+/// Convert a score difference to IMPs on the WBF scale.
 ///
-/// Uses standard IMP table:
-/// - 0-9: 0 IMPs
-/// - 10-39: 1 IMP
-/// - 40-79: 2 IMPs
-/// - ... up to 3990+: 24 IMPs
-///
-/// Sign is preserved (negative score difference returns negative IMPs)
+/// The IMPs are the index of the first band whose upper bound is at least the
+/// difference, or 24 past the last one. Sign is preserved: a negative
+/// difference returns negative IMPs.
 fn score_to_imps(score_diff: i32) -> i32 {
-    let abs_diff = score_diff.abs();
-
-    if abs_diff == 0 {
-        return 0;
-    }
-
-    // Find the IMP value by searching the table
-    // Table[i] represents the minimum score for (i+1) IMPs
-    let mut imps = 0;
-    for (i, &threshold) in IMP_TABLE.iter().enumerate() {
-        if abs_diff >= threshold {
-            imps = (i + 1) as i32;
-        } else {
-            break;
-        }
-    }
-
-    // Preserve sign
+    let abs_diff = score_diff.unsigned_abs();
+    let imps = IMP_TABLE
+        .iter()
+        .position(|&upper| upper as u32 >= abs_diff)
+        .unwrap_or(IMP_TABLE.len()) as i32;
     if score_diff < 0 {
         -imps
     } else {
@@ -2774,24 +2765,48 @@ mod tests {
 
     #[test]
     fn test_score_to_imps() {
-        // Test IMP conversion with standard table
-        assert_eq!(score_to_imps(0), 0); // 0 points = 0 IMPs
-        assert_eq!(score_to_imps(9), 0); // < 10 = 0 IMPs
-        assert_eq!(score_to_imps(10), 1); // 10-39 = 1 IMP
-        assert_eq!(score_to_imps(39), 1);
-        assert_eq!(score_to_imps(40), 2); // 40-79 = 2 IMPs
-        assert_eq!(score_to_imps(79), 2);
-        assert_eq!(score_to_imps(80), 3); // 80-119 = 3 IMPs
-        assert_eq!(score_to_imps(410), 10); // 410-489 = 10 IMPs
-        assert_eq!(score_to_imps(420), 10); // 410-489 = 10 IMPs
-        assert_eq!(score_to_imps(490), 11); // 490-589 = 11 IMPs
-        assert_eq!(score_to_imps(1500), 17); // 1490-1739 = 17 IMPs
-        assert_eq!(score_to_imps(4000), 24); // 3990+ = 24 IMPs
-
-        // Test negative values (preserve sign)
-        assert_eq!(score_to_imps(-10), -1);
-        assert_eq!(score_to_imps(-420), -10);
-        assert_eq!(score_to_imps(-1500), -17);
+        // Every band edge of the WBF scale: the top of each band and the
+        // first score of the next (#142).
+        let bands: [(i32, i32, i32); 25] = [
+            (0, 10, 0),
+            (20, 40, 1),
+            (50, 80, 2),
+            (90, 120, 3),
+            (130, 160, 4),
+            (170, 210, 5),
+            (220, 260, 6),
+            (270, 310, 7),
+            (320, 360, 8),
+            (370, 420, 9),
+            (430, 490, 10),
+            (500, 590, 11),
+            (600, 740, 12),
+            (750, 890, 13),
+            (900, 1090, 14),
+            (1100, 1290, 15),
+            (1300, 1490, 16),
+            (1500, 1740, 17),
+            (1750, 1990, 18),
+            (2000, 2240, 19),
+            (2250, 2490, 20),
+            (2500, 2990, 21),
+            (3000, 3490, 22),
+            (3500, 3990, 23),
+            (4000, 7600, 24),
+        ];
+        for (low, high, imps) in bands {
+            for diff in [low, high] {
+                assert_eq!(score_to_imps(diff), imps, "{} points", diff);
+                assert_eq!(score_to_imps(-diff), -imps, "-{} points", diff);
+            }
+        }
+        // Scores are multiples of ten, but a difference need not be.
+        assert_eq!(score_to_imps(15), 1);
+        assert_eq!(score_to_imps(425), 10);
+        // 420 against 0, the commonest swing there is, is 9 IMPs, not 10.
+        assert_eq!(score_to_imps(420), 9);
+        // Where DealerV2_4's table has 1190 for 1290: WBF says 15.
+        assert_eq!(score_to_imps(1200), 15);
     }
 
     #[test]
@@ -2802,17 +2817,17 @@ mod tests {
         let deal = gen.next_deal();
         let ctx = EvalContext::new(&deal);
 
-        // imps(420) should return 10 (410-489 = 10 IMPs)
+        // imps(420) is 9: 370-420 is the 9-IMP band on the WBF scale
         let ast = parse("imps(420)").unwrap();
-        assert_eq!(eval(&ast, &ctx).unwrap(), 10);
+        assert_eq!(eval(&ast, &ctx).unwrap(), 9);
 
         // imps with negative value using subtraction (parser issue with negative literals in function args)
         let ast = parse("imps(0 - 420)").unwrap();
-        assert_eq!(eval(&ast, &ctx).unwrap(), -10);
+        assert_eq!(eval(&ast, &ctx).unwrap(), -9);
 
         // imps with expression
         let ast = parse("imps(400 + 20)").unwrap();
-        assert_eq!(eval(&ast, &ctx).unwrap(), 10);
+        assert_eq!(eval(&ast, &ctx).unwrap(), 9);
 
         // imps(0)
         let ast = parse("imps(0)").unwrap();
