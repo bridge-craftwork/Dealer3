@@ -88,3 +88,124 @@ export function parseOnelineDeals(text) {
     .map(parseOnelineDeal)
     .filter(Boolean)
 }
+
+/**
+ * Parse one deal in the engine's printall layout back into hands.
+ *
+ *      1.
+ *   A K Q J 9 8         7 6                 5 3 2               T 4
+ *   K                   J 9 6 5 4 2         A T 8               Q 7 3
+ *   ...
+ *
+ * Four rows, spades to clubs, holding north, east, south and west. Each card is
+ * a rank and a space and a void is `- `; a hand is padded out to ten cards'
+ * width, so the next one starts 20 columns on, or straight after a suit of ten
+ * or more cards. That last case means the columns cannot simply be sliced: a
+ * row is split every way its positions allow, and the split kept is the one in
+ * which every hand holds thirteen cards. Returns the same shape as
+ * `parseOnelineDeal`, or null if the text is not a printall deal.
+ */
+export function parsePrintallDeal(text) {
+  const rows = String(text)
+    .split('\n')
+    .map((l) => l.replace(/\s+$/, ''))
+    .filter((l) => l && !/^\s*\d+\.$/.test(l))
+  if (rows.length !== 4) return null
+
+  const options = rows.map(rowSplits)
+  if (options.some((o) => !o.length)) return null
+
+  // Every combination of each row's possible splits; in practice each row has
+  // one, and only a suit of ten or more cards gives a second.
+  let found = null
+  const pick = (r, chosen) => {
+    if (found) return
+    if (r === 4) {
+      const lengths = [0, 1, 2, 3].map((h) => chosen.reduce((n, row) => n + row[h].length, 0))
+      if (lengths.every((n) => n === 13)) found = chosen
+      return
+    }
+    for (const split of options[r]) pick(r + 1, [...chosen, split])
+  }
+  pick(0, [])
+  if (!found) return null
+
+  const deal = {}
+  ;['north', 'east', 'south', 'west'].forEach((seat, h) => {
+    const hand = {}
+    let hcp = 0
+    SUIT_ORDER.forEach((suit, s) => {
+      hand[suit] = found[s][h]
+      hcp += countHCP(found[s][h])
+    })
+    hand.hcp = hcp
+    hand.length = 13
+    deal[seat] = hand
+  })
+  const cards = new Set()
+  for (const seat of ['north', 'east', 'south', 'west'])
+    SUIT_ORDER.forEach((suit) => deal[seat][suit].forEach((r) => cards.add(suit + r)))
+  return cards.size === 52 ? deal : null
+}
+
+/** Every way one printall row splits into four hands' worth of one suit. */
+function rowSplits(line) {
+  const tokens = []
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] !== ' ') tokens.push({ c: line[i].toUpperCase(), at: i })
+  }
+  if (tokens.some((t) => t.c !== '-' && !RANK_ORDER.includes(t.c))) return []
+
+  const out = []
+  const walk = (from, start, hands) => {
+    if (hands.length === 3) {
+      const last = takeHand(tokens, from, tokens.length, start)
+      if (last) out.push([...hands, last.ranks])
+      return
+    }
+    for (let to = from + 1; to <= tokens.length; to++) {
+      const hand = takeHand(tokens, from, to, start)
+      if (!hand) continue
+      walk(to, start + 2 * Math.max(10, hand.width), [...hands, hand.ranks])
+    }
+  }
+  walk(0, 0, [])
+  return out
+}
+
+/** Tokens [from, to) as one hand starting at column `start`, or null. */
+function takeHand(tokens, from, to, start) {
+  const group = tokens.slice(from, to)
+  if (!group.length) return null
+  if (group.some((t, i) => t.at !== start + 2 * i)) return null
+  if (group.length === 1 && group[0].c === '-') return { ranks: [], width: 1 }
+  if (group.some((t) => t.c === '-')) return null
+  const ranks = group.map((t) => t.c)
+  for (let i = 1; i < ranks.length; i++) {
+    if (RANK_ORDER.indexOf(ranks[i]) <= RANK_ORDER.indexOf(ranks[i - 1])) return null
+  }
+  return { ranks, width: ranks.length }
+}
+
+/**
+ * Parse the hands out of a PBN board, from its `[Deal "N:… … … …"]` tag.
+ *
+ * The tag names the seat its first hand belongs to and goes on clockwise, so
+ * the hands are rotated into place and handed to `parseOnelineDeal`, which
+ * checks the result holds 52 cards. Returns null when there is no Deal tag.
+ */
+export function parsePbnDeal(text) {
+  const m = /\[Deal\s+"([NESW]):([^"]*)"\]/i.exec(String(text))
+  if (!m) return null
+  const hands = m[2].trim().split(/\s+/)
+  if (hands.length !== 4) return null
+  const seats = ['n', 'e', 's', 'w']
+  const first = seats.indexOf(m[1].toLowerCase())
+  const line = hands.map((h, i) => `${seats[(first + i) % 4]} ${h}`).join(' ')
+  return parseOnelineDeal(line)
+}
+
+/** Parse one deal in whichever format the engine rendered it. */
+export function parseDeal(text) {
+  return parseOnelineDeal(text) || parsePbnDeal(text) || parsePrintallDeal(text)
+}

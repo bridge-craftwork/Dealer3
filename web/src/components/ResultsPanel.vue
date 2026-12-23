@@ -330,8 +330,7 @@
           run again, to see the hands.
         </p>
         <p v-else-if="view === 'grid' && !boards.length" class="results-muted">
-          This output format cannot be shown as hands. Switch to Text, or generate with the
-          one-line format.
+          These deals could not be read back as hands. Switch to Text to see them as printed.
         </p>
         <DealGrid v-else-if="view === 'grid'" :boards="boards" :palette="palette" />
         <template v-else>
@@ -347,7 +346,7 @@
             :key="i"
             class="deal-line"
             :style="{ background: palette.get((result.dealTypes || [])[i]).tint }"
-          >{{ deal }}\n</span></pre>
+          >{{ deal }}</span></pre>
         </template>
       </section>
       <p v-else-if="!result.hitLimit" class="results-muted">
@@ -366,7 +365,7 @@
 // presentation, not its precision.
 import { ref, computed } from 'vue'
 import DealGrid from '@/components/DealGrid.vue'
-import { parseOnelineDeal } from '@/lib/cardFormatting.js'
+import { parseDeal } from '@/lib/cardFormatting.js'
 import { formatAverage } from '@/lib/format.js'
 import { labelOf, isIndented } from '@/lib/labels.js'
 import { describeInput } from '@/lib/library.js'
@@ -606,9 +605,8 @@ function pct(share) {
   return `${Math.max(0, share / htScale.value) * 100}%`
 }
 
-// Only the one-line format can be laid out as hands: printall is already a
-// visual layout, and PBN is a record format. Returns [] for those, and the
-// template offers Text instead rather than showing an empty grid.
+// One-line, printall and PBN deals can all be laid out as hands. Anything else
+// returns [], and the template offers Text instead of an empty grid.
 //
 // The hand type and the double-dummy table are paired with their deal here,
 // rather than passed alongside as parallel arrays, because parsing is where
@@ -624,7 +622,7 @@ const boards = computed(() => {
   const tricks = props.result.ddTricks || []
   const out = []
   lines.forEach((line, i) => {
-    const deal = parseOnelineDeal(line)
+    const deal = parseDeal(line)
     if (deal) out.push({ deal, type: types[i] || null, tricks: tricks[i] || null })
   })
   return out
