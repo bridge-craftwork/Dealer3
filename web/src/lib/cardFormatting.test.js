@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
+  parsePrintallDeal,
+  parsePbnDeal,
+  parseDeal,
   countHCP,
   sortSuitDescending,
   parseOnelineDeal,
@@ -81,5 +87,64 @@ describe('parseOnelineDeals', () => {
   })
   it('returns an empty list for output in another format', () => {
     expect(parseOnelineDeals('   1.\nA K Q  6 5 2  J 7 4  9 8')).toEqual([])
+  })
+})
+
+describe('parsePrintallDeal', () => {
+  // Real engine output: the same 200 deals in both formats, the first 60 each
+  // with a suit of ten or more cards, where hands run into each other and the
+  // columns cannot simply be sliced.
+  const here = dirname(fileURLToPath(import.meta.url))
+  const read = (f) => readFileSync(join(here, '__fixtures__', f), 'utf8')
+  const oneline = read('deals.oneline.txt').trim().split('\n')
+  const printall = read('deals.printall.txt')
+    .split(/\n(?=\s*\d+\.\n)/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+
+  it('reads back every deal the engine printed', () => {
+    expect(oneline).toHaveLength(200)
+    expect(printall).toHaveLength(200)
+    printall.forEach((block, i) => {
+      expect(parsePrintallDeal(block), `deal ${i + 1}`).toEqual(parseOnelineDeal(oneline[i]))
+    })
+  })
+
+  it('reads a deal with a trailing blank line, as the page holds it', () => {
+    expect(parsePrintallDeal(printall[0] + '\n\n')).toEqual(parseOnelineDeal(oneline[0]))
+  })
+
+  it('rejects text that is not a deal', () => {
+    expect(parsePrintallDeal('')).toBeNull()
+    expect(parsePrintallDeal('   1.\nA K Q\n')).toBeNull()
+    // A card missing from west: twelve cards, not a deal.
+    expect(parsePrintallDeal(printall[100].replace(/ (\S) $/m, '   '))).toBeNull()
+  })
+
+  it('parseDeal takes either format', () => {
+    expect(parseDeal(oneline[5])).toEqual(parseDeal(printall[5]))
+    expect(parseDeal('[Board "1"]')).toBeNull()
+  })
+})
+
+describe('parsePbnDeal', () => {
+  const ONE = 'n K97.A86.Q2.AJ983 e Q6.KQT9.JT87.KQ5 s AJT32.J32.K53.T7 w 854.754.A964.642'
+  it('reads the Deal tag of a board', () => {
+    const board =
+      '[Board "1"]\n[Dealer "E"]\n' +
+      '[Deal "N:K97.A86.Q2.AJ983 Q6.KQT9.JT87.KQ5 AJT32.J32.K53.T7 854.754.A964.642"]\n'
+    expect(parsePbnDeal(board)).toEqual(parseOnelineDeal(ONE))
+    expect(parseDeal(board)).toEqual(parseOnelineDeal(ONE))
+  })
+  it('rotates a deal that starts from another seat', () => {
+    const tag = '[Deal "E:Q6.KQT9.JT87.KQ5 AJT32.J32.K53.T7 854.754.A964.642 K97.A86.Q2.AJ983"]'
+    expect(parsePbnDeal(tag)).toEqual(parseOnelineDeal(ONE))
+  })
+  it('reads voids, which PBN writes as nothing between the dots', () => {
+    const tag = '[Deal "N:AKQ9876543.A2..4 .QJ7543.J62.K862 T.986.743.AQJ973 J2.KT.AKQT985.T5"]'
+    expect(parsePbnDeal(tag)?.north.diamonds).toEqual([])
+  })
+  it('returns null without a Deal tag', () => {
+    expect(parsePbnDeal('[Board "1"]')).toBeNull()
   })
 })
